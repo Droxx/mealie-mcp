@@ -158,3 +158,27 @@ results:
 
 The tool parameter shapes and the exact tool descriptions, the test layout,
 and the order of the work.
+
+## Change, 2026-12-01: Claude splits ingredients (owner's call)
+
+Use on the phone showed Mealie's nlp parser folding brackets and comma parts
+into food names ("chicken thighs (kippendijfilet)", "potato, waxy (vastkokend)",
+"turkey carcass, from a roast"). That created stray foods on every recipe, and
+the re-saves left orphans. The owner picked approach A:
+
+- Claude sends each ingredient as `quantity`, `unit`, `food` and `note`, plus
+  the line as written (`text`). Mealie's parser is no longer used on save.
+- The connector matches `food` against Mealie's foods on name, plural name and
+  aliases, case-insensitively, with simple singular/plural variants
+  (potatoes ↔ potato). It matches `unit` on name, plural, abbreviation and
+  aliases. Only a genuinely missing food or unit is created.
+- Safety net: a food or unit name containing brackets, a comma or a semicolon
+  is cut at that point; the rest moves to the note. Such a name is never
+  created whole.
+- A line without `food` is stored as a plain-text line (its `text`).
+- Results include `food_matches` (given name → Mealie food, new or existing),
+  so the owner can see each link.
+- `parse_recipe_ingredients(slug, items)` works the same way. Claude reads the
+  recipe, splits the plain-text lines itself and sends them by `key`
+  (the line's `referenceId`). Those lines are replaced in place, keeping
+  heading and step links.
