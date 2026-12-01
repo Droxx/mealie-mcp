@@ -16,18 +16,18 @@ When the Mealie connector is available and the cook says yes, save the agreed
 recipe with `create_recipe`. Mealie parses every line into amount, unit and food
 so it can scale servings, so write for the parser, not for reading:
 
-- **One food per line, as "amount unit food, note".** Examples: "25 g boter,
-  koud", "1 tl zout", "½ tl zwarte peper, versgemalen".
-  - Never "zout en peper": make it two lines.
-  - Descriptions go after the comma: "1 el tijm, vers", not "1 el verse tijm".
-    Otherwise "verse tijm" becomes its own food.
+- **One food per line, as "amount unit food, note".** Examples: "25 g butter,
+  cold", "1 tsp salt", "½ tsp black pepper, freshly ground".
+  - Never "salt and pepper": make it two lines.
+  - Descriptions go after the comma: "1 tbsp thyme, fresh", not "1 tbsp fresh
+    thyme". Otherwise "fresh thyme" becomes its own food.
   - Use metric, and the amount the method actually uses. "To taste" lines get
     a starting amount, as in the recipe.
-- **Headings per component**, the same groups as the recipe card ("Voor het
-  deeg", "Voor de saus"). The same food may appear under two headings; don't
+- **Headings per component**, the same groups as the recipe card ("For the
+  dough", "For the sauce"). The same food may appear under two headings; don't
   merge those. Use one group without a title for a recipe with no components.
-- **Link steps to ingredients.** Give every line a short `key` ("boter-deeg",
-  "ui"). For each step, list in `uses` the keys of the lines that step uses.
+- **Link steps to ingredients.** Give every line a short `key` ("butter-dough",
+  "onion"). For each step, list in `uses` the keys of the lines that step uses.
   Mealie's Cook Mode then shows the scaled amounts next to each step.
 - **Steps** are the method steps, with their sensory cues and temperatures.
   Keep the numbers in the text too.
