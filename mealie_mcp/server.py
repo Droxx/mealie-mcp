@@ -21,6 +21,8 @@ from mcp_types import ToolAnnotations
 from .auth import MealieOAuthProvider
 from .config import Settings
 from .mealie import MealieClient, plan_entry, recipe_full, recipe_summary, shopping_item
+from .models import IngredientGroup, Note, Step
+from .recipes import create_recipe_flow
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("mealie_mcp")
@@ -157,34 +159,37 @@ async def import_recipe_from_url(url: str, include_tags: bool = True) -> dict[st
 @mcp.tool(annotations=WRITE)
 async def create_recipe(
     name: str,
-    ingredients: list[str],
-    instructions: list[str],
+    ingredient_groups: list[IngredientGroup],
+    steps: list[Step],
     description: str = "",
-    servings: int | None = None,
+    servings: float | None = None,
     prep_time: str | None = None,
     cook_time: str | None = None,
     total_time: str | None = None,
     source_url: str | None = None,
+    notes: list[Note] | None = None,
+    tags: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Create a recipe from scratch. Ingredients are free-text lines ("2 cups flour");
-    instructions are one string per step. Times are free text ("20 minutes")."""
-    slug = await mealie().post("/api/recipes", {"name": name})
-    patch: dict[str, Any] = {
-        "description": description,
-        "recipeIngredient": [{"note": line, "display": line} for line in ingredients],
-        "recipeInstructions": [{"text": step} for step in instructions],
-    }
-    if servings is not None:
-        patch["recipeServings"] = servings
-    if prep_time:
-        patch["prepTime"] = prep_time
-    if cook_time:
-        patch["performTime"] = cook_time
-    if total_time:
-        patch["totalTime"] = total_time
-    if source_url:
-        patch["orgURL"] = source_url
-    return recipe_full(await mealie().patch(f"/api/recipes/{slug}", patch))
+    """Save a new recipe to Mealie, fully parsed so Mealie can scale it.
+
+    - Ingredients: ONE food per line, written "amount unit food, note" in metric,
+      e.g. "25 g boter, koud", "1 tl zout", "½ tl zwarte peper" (never "zout en peper").
+      Mealie's parser links each line to the user's foods and units.
+    - Group lines under a heading per component (e.g. "Voor het deeg", "Voor de saus");
+      use one group with title null when the recipe has no components. The same food
+      may appear under two headings.
+    - Give each line a short unique `key` and list, per step, the keys that step uses
+      in `uses`; Mealie then shows those (scaled) amounts under the step.
+    - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags.
+    - The result lists `new_foods` and `new_units` that were created in Mealie:
+      ALWAYS tell the user which ones were added. `plain_text` lines could not be
+      parsed; `warnings` explain anything left out. Share `url` with the user.
+    """
+    return await create_recipe_flow(
+        mealie(), name=name, ingredient_groups=ingredient_groups, steps=steps, description=description,
+        servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time,
+        source_url=source_url, notes=notes, tags=tags, public_base=settings.mealie_public_base,
+    )
 
 
 @mcp.tool(annotations=WRITE)

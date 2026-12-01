@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # Mealie
     mealie_url: AnyHttpUrl
     mealie_api_token: str
+    # Public Mealie address used for recipe links in tool results (optional)
+    mealie_public_url: AnyHttpUrl | None = None
 
     # This server
     public_url: AnyHttpUrl
@@ -49,6 +51,10 @@ class Settings(BaseSettings):
     @property
     def public_base(self) -> str:
         return str(self.public_url).rstrip("/")
+
+    @property
+    def mealie_public_base(self) -> str | None:
+        return str(self.mealie_public_url).rstrip("/") if self.mealie_public_url else None
 
     @property
     def mcp_endpoint(self) -> str:
