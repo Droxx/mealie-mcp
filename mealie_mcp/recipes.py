@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
-from .ingredients import FoodUnitCache, build_ingredients, is_plain_text, link_parsed
+from .ingredients import FoodUnitCache, build_ingredients, link_item
 from .mealie import MealieError, recipe_full
-from .models import IngredientGroup, Note, Step
+from .models import IngredientGroup, IngredientItem, Note, Step
 
 
 def build_steps(steps: list[Step], key_to_ref: dict[str, str]) -> tuple[list[dict], list[str]]:
@@ -81,7 +80,7 @@ def _times(patch: dict, servings, prep_time, cook_time, total_time) -> None:
 
 
 async def _result(client: Any, recipe: dict, public_base: str | None, *, new_foods=(), new_units=(),
-                  new_tags=(), new_categories=(), plain_text=(), warnings=()) -> dict:
+                  new_tags=(), new_categories=(), plain_text=(), warnings=(), food_matches=()) -> dict:
     out = recipe_full(recipe)
     out.update({
         "new_foods": list(new_foods),
@@ -90,6 +89,7 @@ async def _result(client: Any, recipe: dict, public_base: str | None, *, new_foo
         "new_categories": list(new_categories),
         "plain_text": list(plain_text),
         "warnings": list(warnings),
+        "food_matches": list(food_matches),
     })
     url = await _recipe_url(client, public_base, recipe["slug"])
     if url:
@@ -142,7 +142,7 @@ async def create_recipe_flow(
         raise MealieError(f"Saving the recipe failed ({e}); {fate}.") from e
     return await _result(client, recipe, public_base, new_foods=build.new_foods, new_units=build.new_units,
                          new_tags=new_tags, new_categories=new_categories, plain_text=build.plain_text,
-                         warnings=build.warnings + step_warnings)
+                         warnings=build.warnings + step_warnings, food_matches=build.food_matches)
 
 
 STEP_LINKS_CLEARED = "Step ingredient links were cleared because the ingredient list was replaced; pass steps to relink."
@@ -171,6 +171,7 @@ async def update_recipe_flow(
     new_foods: list[str] = []
     new_units: list[str] = []
     plain_text: list[str] = []
+    food_matches: list[dict] = []
     new_tags: list[str] = []
     new_categories: list[str] = []
     if name is not None:
@@ -193,6 +194,7 @@ async def update_recipe_flow(
         patch["recipeIngredient"] = build.ingredients
         key_to_ref = build.key_to_ref
         new_foods, new_units, plain_text = build.new_foods, build.new_units, build.plain_text
+        food_matches = build.food_matches
         warnings.extend(build.warnings)
         if steps is None:
             current = await client.get(f"/api/recipes/{slug}")
@@ -212,43 +214,45 @@ async def update_recipe_flow(
         raise ValueError("nothing to update")
     recipe = await client.patch(f"/api/recipes/{slug}", patch)
     return await _result(client, recipe, public_base, new_foods=new_foods, new_units=new_units,
-                         new_tags=new_tags, new_categories=new_categories, plain_text=plain_text, warnings=warnings)
+                         new_tags=new_tags, new_categories=new_categories, plain_text=plain_text, warnings=warnings,
+                         food_matches=food_matches)
 
 
-def _existing_line_text(ing: dict) -> str:
-    """Text to parse for an unparsed line, keeping an amount stored in Mealie's amount field."""
-    note = (ing.get("note") or "").strip()
-    qty = ing.get("quantity")
-    if not qty:
-        return note
-    display = (ing.get("display") or "").strip()
-    return display or f"{qty:g} {note}"
-
-
-async def parse_existing_flow(client: Any, slug: str, public_base: str | None = None) -> dict:
+async def parse_existing_flow(client: Any, slug: str, items: list[IngredientItem],
+                              public_base: str | None = None) -> dict:
+    """Replace existing ingredient lines, picked by `key` (their referenceId), with the
+    split versions Claude sends. Heading and referenceId stay, so step links survive."""
     recipe = await client.get(f"/api/recipes/{slug}")
-    ingredients = recipe.get("recipeIngredient") or []
-    todo = [i for i, ing in enumerate(ingredients) if is_plain_text(ing) and (ing.get("note") or "").strip()]
-    if not todo:
-        out = await _result(client, recipe, public_base)
-        out["parsed_count"] = 0
-        return out
-
+    ingredients = list(recipe.get("recipeIngredient") or [])
+    by_ref = {ing.get("referenceId"): i for i, ing in enumerate(ingredients) if ing.get("referenceId")}
     cache = FoodUnitCache(client)
-    payloads, warnings = await link_parsed(client, [_existing_line_text(ingredients[i]) for i in todo], cache)
-    parsed_count, still_plain = 0, []
-    new_list = list(ingredients)
-    for i, payload in zip(todo, payloads):
-        if is_plain_text(payload):
-            still_plain.append(ingredients[i]["note"])
+    warnings: list[str] = []
+    still_plain: list[str] = []
+    matches: list[dict] = []
+    parsed_count = 0
+    for item in items:
+        if not item.key:
+            warnings.append(f"Item {item.food or item.text!r} has no key; give the line's key from get_recipe")
             continue
-        payload["title"] = ingredients[i].get("title") or ""
-        payload["referenceId"] = ingredients[i].get("referenceId") or str(uuid.uuid4())
-        new_list[i] = payload
+        if item.key not in by_ref:
+            warnings.append(f"No ingredient line with key {item.key!r} in this recipe; left out")
+            continue
+        old = ingredients[by_ref[item.key]]
+        if not item.text:
+            item = item.model_copy(update={"text": old.get("originalText") or old.get("note") or None})
+        payload, match, item_warnings = await link_item(item, cache)
+        warnings.extend(item_warnings)
+        if match is None:
+            still_plain.append(payload["note"])
+            continue
+        matches.append(match)
+        payload["title"] = old.get("title") or ""
+        payload["referenceId"] = old["referenceId"]
+        ingredients[by_ref[item.key]] = payload
         parsed_count += 1
     if parsed_count:
-        recipe = await client.patch(f"/api/recipes/{slug}", {"recipeIngredient": new_list})
+        recipe = await client.patch(f"/api/recipes/{slug}", {"recipeIngredient": ingredients})
     out = await _result(client, recipe, public_base, new_foods=cache.new_foods, new_units=cache.new_units,
-                        plain_text=still_plain, warnings=warnings)
+                        plain_text=still_plain, warnings=warnings, food_matches=matches)
     out["parsed_count"] = parsed_count
     return out

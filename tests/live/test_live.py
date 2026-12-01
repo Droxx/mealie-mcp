@@ -38,8 +38,8 @@ async def claude():
     await c.aclose()
 
 
-def item(key, text):
-    return IngredientItem(key=key, text=text)
+def item(key, food, quantity=None, unit=None, note="", text=None):
+    return IngredientItem(key=key, food=food, quantity=quantity, unit=unit, note=note, text=text)
 
 
 async def food_names(client) -> set[str]:
@@ -48,61 +48,73 @@ async def food_names(client) -> set[str]:
 
 async def test_live_create_parsed_recipe(admin, claude):
     before = await food_names(admin)
-    name = f"Live uientaart {uuid.uuid4().hex[:6]}"
+    name = f"Live satay {uuid.uuid4().hex[:6]}"
     out = await create_recipe_flow(
         claude, name=name, servings=4,
         ingredient_groups=[
-            IngredientGroup(title="Voor het deeg", items=[
-                item("deeg-boter", "100 g boter, koud"), item("bloem", "200 g bloem"), item("zout", "1 tl zout")]),
-            IngredientGroup(title="Voor de vulling", items=[
-                item("vul-boter", "25 g boter"), item("ui", "2 uien, in ringen"), item("tijm", "1 el verse tijm")]),
+            IngredientGroup(title="For the chicken", items=[
+                item("chicken", "chicken thighs (kippendijfilet)", 800, "g", "boneless",
+                     "800 g chicken thighs (kippendijfilet), boneless"),
+                item("ginger", "ginger", 1, "tbsp", "fresh, grated"),
+                item("oil-chicken", "olive oil", 2, "tbsp")]),
+            IngredientGroup(title="For the potatoes", items=[
+                item("potatoes", "potatoes, waxy (vastkokend)", 1, "kg"),
+                item("oil-potatoes", "olive oil", 1, "tbsp"),
+                item("salt", "salt", None, None, "to taste")]),
         ],
         steps=[
-            Step(text="Wrijf de boter met het zout door de bloem.", uses=["deeg-boter", "bloem", "zout"]),
-            Step(text="Fruit de uien zacht in de boter met de tijm.", uses=["vul-boter", "ui", "tijm"]),
+            Step(text="Rub the chicken with ginger and oil.", uses=["chicken", "ginger", "oil-chicken"]),
+            Step(text="Roast the potatoes in oil with salt.", uses=["potatoes", "oil-potatoes", "salt"]),
         ],
-        notes=[Note(title="Waarom het werkt", text="Koude boter geeft een bros deeg.")],
+        notes=[Note(title="Why it works", text="Thighs stay juicy.")],
         tags=["Live test"],
         public_base="http://localhost:9925",
     )
     r = await admin.get(f"/api/recipes/{out['slug']}")
     ings = r["recipeIngredient"]
     assert len(ings) == 6
-    assert all(i["food"] and i["food"]["id"] for i in ings), [i["originalText"] for i in ings if not i["food"]]
-    assert all(i["quantity"] for i in ings)
-    assert [i["title"] for i in ings if i["title"]] == ["Voor het deeg", "Voor de vulling"]
+    assert all(i["food"] and i["food"]["id"] for i in ings)
+    assert [i["title"] for i in ings if i["title"]] == ["For the chicken", "For the potatoes"]
+    by_food = {i["food"]["name"]: i for i in ings}
+    assert "potato" in by_food and by_food["potato"]["note"] == "waxy (vastkokend)"
+    # the en-US seed has "chicken thigh": the plural must link to it, not create a food
+    assert "chicken thigh" in by_food and by_food["chicken thigh"]["note"] == "boneless, kippendijfilet"
+    assert "chicken thigh" in before
+    assert by_food["potato"]["food"]["name"].lower() in before  # linked to the existing seed food
+    after = await food_names(admin)
+    assert all("(" not in f and "," not in f for f in after - before)
+    assert set(f.lower() for f in out["new_foods"]) == after - before
     ref = {i["originalText"]: i["referenceId"] for i in ings}
     steps = r["recipeInstructions"]
-    assert [x["referenceId"] for x in steps[0]["ingredientReferences"]] == [
-        ref["100 g boter, koud"], ref["200 g bloem"], ref["1 tl zout"]]
-    assert [x["referenceId"] for x in steps[1]["ingredientReferences"]] == [
-        ref["25 g boter"], ref["2 uien, in ringen"], ref["1 el verse tijm"]]
-    assert r["notes"][0]["text"] == "Koude boter geeft een bros deeg."
-    assert [t["name"] for t in r["tags"]] == ["Live test"]
-    assert all(f.lower() not in before for f in out["new_foods"])
-    assert set(f.lower() for f in out["new_foods"]) == (await food_names(admin)) - before
+    assert steps[0]["ingredientReferences"][0]["referenceId"] == ref["800 g chicken thighs (kippendijfilet), boneless"]
+    assert len(steps[1]["ingredientReferences"]) == 3
+    assert {"given": "potatoes, waxy (vastkokend)", "mealie": by_food["potato"]["food"]["name"], "new": False} in out["food_matches"]
     assert out["url"].startswith("http://localhost:9925/g/") and out["url"].endswith(f"/r/{out['slug']}")
-    print("\nnew foods:", out["new_foods"], "| new units:", out["new_units"], "| url:", out["url"])
+    print("\nnew foods:", out["new_foods"], "| new units:", out["new_units"], "| matches:", out["food_matches"])
 
 
 async def test_live_parse_existing(admin, claude):
-    slug = await admin.post("/api/recipes", {"name": f"Live ongeparst {uuid.uuid4().hex[:6]}"})
+    slug = await admin.post("/api/recipes", {"name": f"Live unparsed {uuid.uuid4().hex[:6]}"})
     refs = [str(uuid.uuid4()), str(uuid.uuid4())]
     await admin.patch(f"/api/recipes/{slug}", {
         "recipeIngredient": [
-            {"title": "Saus", "note": "2 el olijfolie", "referenceId": refs[0], "quantity": None, "unit": None, "food": None},
-            {"title": "", "note": "500 gram kipfilet, in blokjes", "referenceId": refs[1], "quantity": None, "unit": None, "food": None},
+            {"title": "Sauce", "note": "2 tbsp olive oil", "referenceId": refs[0], "quantity": None, "unit": None, "food": None},
+            {"title": "", "note": "500 grams chicken breast, diced", "referenceId": refs[1], "quantity": None, "unit": None, "food": None},
         ],
-        "recipeInstructions": [{"text": "Bak.", "ingredientReferences": [{"referenceId": refs[1]}]}],
+        "recipeInstructions": [{"text": "Fry.", "ingredientReferences": [{"referenceId": refs[1]}]}],
     })
-    out = await parse_existing_flow(claude, slug)
+    out = await parse_existing_flow(claude, slug, [
+        item(refs[0], "olive oil", 2, "tbsp"),
+        item(refs[1], "chicken breasts", 500, "grams", "diced"),
+    ])
     assert out["parsed_count"] == 2
     r = await admin.get(f"/api/recipes/{slug}")
     ings = r["recipeIngredient"]
     assert [i["referenceId"] for i in ings] == refs
-    assert ings[0]["title"] == "Saus"
-    assert ings[0]["food"]["name"] == "olijfolie" and ings[0]["unit"]["name"] == "eetlepel"
-    assert ings[1]["quantity"] == 500 and ings[1]["food"]["name"] == "kipfilet"
+    assert ings[0]["title"] == "Sauce"
+    assert ings[0]["food"]["name"] == "olive oil" and ings[0]["unit"]["name"] == "tablespoon"
+    assert ings[1]["quantity"] == 500 and ings[1]["unit"]["name"] == "gram" and ings[1]["note"] == "diced"
+    assert ings[1]["originalText"] == "500 grams chicken breast, diced"
     assert r["recipeInstructions"][0]["ingredientReferences"][0]["referenceId"] == refs[1]
 
 
@@ -162,7 +174,7 @@ async def test_live_oauth_and_tools_e2e():
 
         res = await rpc(3, "tools/call", {"name": "create_recipe", "arguments": {
             "name": f"Live via MCP {uuid.uuid4().hex[:6]}",
-            "ingredient_groups": [{"title": None, "items": [{"key": "s", "text": "1 tl saffraandraadjes"}]}],
+            "ingredient_groups": [{"title": None, "items": [{"key": "s", "food": "saffron", "quantity": 1, "unit": "pinch", "note": "threads"}]}],
             "steps": [{"text": "Week de saffraan.", "uses": ["s"]}],
         }})
         assert not res.get("isError"), res

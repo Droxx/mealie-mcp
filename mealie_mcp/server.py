@@ -21,7 +21,7 @@ from mcp_types import ToolAnnotations
 from .auth import MealieOAuthProvider
 from .config import Settings
 from .mealie import MealieClient, plan_entry, recipe_full, recipe_summary, shopping_item
-from .models import IngredientGroup, Note, Step
+from .models import IngredientGroup, IngredientItem, Note, Step
 from .recipes import create_recipe_flow, parse_existing_flow, update_recipe_flow
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -171,22 +171,29 @@ async def create_recipe(
     tags: list[str] | None = None,
     categories: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Save a new recipe to Mealie, fully parsed so Mealie can scale it.
+    """Save a new recipe to Mealie, fully structured so Mealie can scale it.
 
-    - Ingredients: ONE food per line, written "amount unit food, note" in metric,
-      e.g. "25 g boter, koud", "1 tl zout", "½ tl zwarte peper" (never "zout en peper").
-      Mealie's parser links each line to the user's foods and units.
-    - Group lines under a heading per component (e.g. "Voor het deeg", "Voor de saus");
+    - Ingredients: split every line yourself into `quantity` (a number), `unit`, `food`
+      and `note`. `food` is the plain food as the user's Mealie names it, usually
+      singular ("potato", "chicken thigh", "ginger"): no brackets, brands, varieties,
+      local/shop names or preparation; all of that goes in `note` ("waxy, vastkokend",
+      "fresh, grated", "Ratu Culinar"). One food per item: "salt and pepper" is two
+      items. Keep the line as written in `text`. Use food: null only for a line that is
+      not a food. The connector matches foods and units to Mealie's lists (plurals and
+      aliases included) and creates only foods that are truly missing.
+    - Group items under a heading per component (e.g. "For the dough", "For the sauce");
       use one group with title null when the recipe has no components. The same food
       may appear under two headings.
-    - Give each line a short unique `key` and list, per step, the keys that step uses
+    - Give each item a short unique `key` and list, per step, the keys that step uses
       in `uses`; Mealie's Cook Mode then shows those (scaled) amounts with the step.
     - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags. Categories: use the
       user's existing ones where they fit (see list_tags_and_categories).
-    - The result lists `new_foods` and `new_units` that were created in Mealie:
-      ALWAYS tell the user which ones were added. `plain_text` lines could not be
-      parsed; `warnings` explain anything left out. New tags and categories are in
-      `new_tags` / `new_categories`. Share `url` with the user.
+    - The result lists `new_foods` and `new_units` created in Mealie: ALWAYS tell the
+      user which ones were added. `food_matches` shows how each food was linked.
+      `plain_text` lines were stored unlinked; `warnings` explain anything left out.
+      New tags and categories are in `new_tags` / `new_categories`. Share `url`.
+    - Save once. If something looks wrong in the result, fix it with update_recipe
+      on the same slug rather than creating the recipe again.
     """
     return await create_recipe_flow(
         mealie(), name=name, ingredient_groups=ingredient_groups, steps=steps, description=description,
@@ -216,8 +223,8 @@ async def update_recipe(
     fields you pass change. `ingredient_groups`, `steps`, `notes`, `tags` and `categories`
     replace the whole list when given (pass the full list you want; [] clears it). Tags and
     categories are matched to existing ones by name, case-insensitively, and created if
-    missing; write ingredients exactly as for create_recipe (one food per
-    line, headings per component, keys + `uses`). To relink steps without replacing the
+    missing; write ingredients exactly as for create_recipe (split into quantity, unit,
+    food and note; headings per component; keys + `uses`). To relink steps without replacing the
     ingredients, pass only `steps` and use the ingredient `key`s that get_recipe shows.
     Replacing ingredients without passing steps clears the steps' ingredient links.
     ALWAYS tell the user which `new_foods` and `new_units` were created."""
@@ -229,13 +236,16 @@ async def update_recipe(
 
 
 @mcp.tool(annotations=WRITE)
-async def parse_recipe_ingredients(slug: str) -> dict[str, Any]:
-    """Parse an existing recipe's plain-text ingredient lines in place with Mealie's
-    parser, linking them to the user's foods and units so the recipe scales. Lines
-    that are already parsed, headings and step links are kept. Returns `parsed_count`;
-    lines still in `plain_text` could not be parsed. ALWAYS tell the user which
+async def parse_recipe_ingredients(slug: str, items: list[IngredientItem]) -> dict[str, Any]:
+    """Turn an existing recipe's unparsed ingredient lines into linked ones, in place.
+
+    First call get_recipe: each ingredient has a `key`. For every line that is still
+    plain text, split it yourself (quantity, unit, food, note, exactly as for
+    create_recipe) and send it here with that line's `key`. Only the lines you send
+    change; their heading and step links are kept. Returns `parsed_count`,
+    `food_matches`, and `warnings` for keys that don't exist. ALWAYS tell the user which
     `new_foods` and `new_units` were created."""
-    return await parse_existing_flow(mealie(), slug, public_base=settings.mealie_public_base)
+    return await parse_existing_flow(mealie(), slug, items, public_base=settings.mealie_public_base)
 
 
 _IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}

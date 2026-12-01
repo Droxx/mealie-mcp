@@ -1,6 +1,6 @@
 """Prepare the throwaway Mealie for the live tests and print `export` lines.
 
-Waits for Mealie, seeds Dutch foods and units, creates a non-admin user "claude"
+Waits for Mealie, seeds English foods and units, creates a non-admin user "claude"
 with "can organize", and makes an API token for it.
 """
 
@@ -43,7 +43,7 @@ def main() -> None:
         h = {"Authorization": f"Bearer {admin}"}
         if c.get("/api/foods", params={"perPage": 1}, headers=h).json()["total"] == 0:
             for kind in ("foods", "units"):
-                c.post(f"/api/groups/seeders/{kind}", json={"locale": "nl-NL"}, headers=h).raise_for_status()
+                c.post(f"/api/groups/seeders/{kind}", json={"locale": "en-US"}, headers=h).raise_for_status()
 
         me = c.get("/api/users/self", headers=h).json()
         r = c.post("/api/admin/users", headers=h, json={

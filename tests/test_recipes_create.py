@@ -7,10 +7,11 @@ from tests.fakes import FakeMealie
 def groups():
     return [
         IngredientGroup(title="Voor het deeg", items=[
-            IngredientItem(key="boter-deeg", text="25 g boter, koud"),
-            IngredientItem(key="bloem", text="200 g bloem"),
+            IngredientItem(key="boter-deeg", food="boter", quantity=25, unit="g", note="koud", text="25 g boter, koud"),
+            IngredientItem(key="bloem", food="bloem", quantity=200, unit="g", text="200 g bloem"),
         ]),
-        IngredientGroup(title="Voor de saus", items=[IngredientItem(key="boter-saus", text="25 g boter")]),
+        IngredientGroup(title="Voor de saus", items=[
+            IngredientItem(key="boter-saus", food="boter", quantity=25, unit="g", text="25 g boter")]),
     ]
 
 

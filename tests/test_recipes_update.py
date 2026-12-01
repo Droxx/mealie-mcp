@@ -35,7 +35,7 @@ async def test_update_only_patches_given_fields():
 async def test_replacing_ingredients_without_steps_clears_links_with_warning():
     m = seeded()
     out = await update_recipe_flow(m, "saus", ingredient_groups=[
-        IngredientGroup(items=[IngredientItem(text="30 g boter")])])
+        IngredientGroup(items=[IngredientItem(food="boter", quantity=30, unit="g")])])
     body = patches(m)[0]
     assert [s["text"] for s in body["recipeInstructions"]] == ["Smelt de boter.", "Klop de melk erdoor."]
     assert all(s["ingredientReferences"] == [] for s in body["recipeInstructions"])
@@ -54,7 +54,7 @@ async def test_update_with_ingredients_and_steps_links_new_keys():
     m = seeded()
     await update_recipe_flow(
         m, "saus",
-        ingredient_groups=[IngredientGroup(items=[IngredientItem(key="b", text="30 g boter")])],
+        ingredient_groups=[IngredientGroup(items=[IngredientItem(key="b", food="boter", quantity=30, unit="g")])],
         steps=[Step(text="Smelt.", uses=["b"])],
     )
     body = patches(m)[0]
@@ -65,57 +65,42 @@ async def test_update_with_ingredients_and_steps_links_new_keys():
 async def test_update_reports_new_foods():
     m = seeded()
     out = await update_recipe_flow(m, "saus", ingredient_groups=[
-        IngredientGroup(items=[IngredientItem(text="1 g saffraan")])], steps=[])
+        IngredientGroup(items=[IngredientItem(food="saffraan", quantity=1, unit="g")])], steps=[])
     assert out["new_foods"] == ["saffraan"]
 
 
-async def test_parse_existing_keeps_title_and_reference_id():
+async def test_parse_existing_replaces_given_lines_in_place():
     m = seeded()
-    out = await parse_existing_flow(m, "saus")
+    out = await parse_existing_flow(m, "saus", [IngredientItem(key="R1", food="boter", quantity=25, unit="g")])
     first = patches(m)[0]["recipeIngredient"][0]
     assert first["food"]["id"] == "food-boter"
-    assert first["quantity"] == 25
+    assert first["quantity"] == 25 and first["unit"]["id"] == "unit-gram"
     assert first["title"] == "Voor de saus"
     assert first["referenceId"] == "R1"
+    assert first["originalText"] == "25 g boter"  # the stored line, not a recomposed one
     assert out["parsed_count"] == 1
+    assert m.posts_to("/api/parser/ingredients") == []
 
 
-async def test_parse_existing_leaves_parsed_lines_alone():
+async def test_parse_existing_leaves_other_lines_alone():
     m = seeded()
-    await parse_existing_flow(m, "saus")
-    second = patches(m)[0]["recipeIngredient"][1]
-    assert second == m.recipes["saus"]["recipeIngredient"][1]
-    assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["25 g boter"]]
+    await parse_existing_flow(m, "saus", [IngredientItem(key="R1", food="boter", quantity=25, unit="g")])
+    assert patches(m)[0]["recipeIngredient"][1] == m.recipes["saus"]["recipeIngredient"][1]
+    assert m.recipes["saus"]["recipeInstructions"][0]["ingredientReferences"] == [{"referenceId": "R1"}]
 
 
-async def test_parse_existing_noop_when_nothing_unparsed():
+async def test_parse_existing_unknown_key_warns_and_changes_nothing():
     m = seeded()
-    m.recipes["saus"]["recipeIngredient"] = m.recipes["saus"]["recipeIngredient"][1:]
-    out = await parse_existing_flow(m, "saus")
+    out = await parse_existing_flow(m, "saus", [IngredientItem(key="nope", food="boter", quantity=1)])
     assert patches(m) == []
     assert out["parsed_count"] == 0
+    assert any("nope" in w for w in out["warnings"])
 
 
-async def test_parse_existing_gives_missing_reference_id_a_uuid():
+async def test_parse_existing_item_without_key_warns():
     m = seeded()
-    m.recipes["saus"]["recipeIngredient"][0]["referenceId"] = None
-    await parse_existing_flow(m, "saus")
-    assert patches(m)[0]["recipeIngredient"][0]["referenceId"]
-
-
-async def test_parse_existing_keeps_stored_quantity():
-    m = seeded()
-    m.recipes["saus"]["recipeIngredient"][0].update({"quantity": 2, "note": "eieren", "display": "2 eieren"})
-    await parse_existing_flow(m, "saus")
-    assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["2 eieren"]]
-    assert patches(m)[0]["recipeIngredient"][0]["quantity"] == 2
-
-
-async def test_parse_existing_builds_amount_when_display_missing():
-    m = seeded()
-    m.recipes["saus"]["recipeIngredient"][0].update({"quantity": 2, "note": "eieren", "display": ""})
-    await parse_existing_flow(m, "saus")
-    assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["2 eieren"]]
+    out = await parse_existing_flow(m, "saus", [IngredientItem(food="boter", quantity=1)])
+    assert patches(m) == [] and any("key" in w for w in out["warnings"])
 
 
 async def test_update_categories_only():

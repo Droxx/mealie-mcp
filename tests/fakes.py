@@ -19,11 +19,21 @@ def _match(items: list[dict], name: str, fields=("name", "pluralName", "abbrevia
 
 class FakeMealie:
     def __init__(self, foods=(), units=(), tags=(), categories=(), group_slug: str = "home"):
-        self.foods: list[dict] = [{"id": f"food-{n}", "name": n, "pluralName": None} for n in foods]
+        self.foods: list[dict] = []
+        for f in foods:
+            f = {"name": f} if isinstance(f, str) else dict(f)
+            self.foods.append({"id": f"food-{f['name']}", "name": f["name"], "pluralName": f.get("pluralName"),
+                               "aliases": [{"name": a} for a in f.get("aliases", [])]})
         self.units: list[dict] = []
         for u in units:
-            name, abbr = (u, "") if isinstance(u, str) else u
-            self.units.append({"id": f"unit-{name}", "name": name, "pluralName": None, "abbreviation": abbr})
+            if isinstance(u, dict):
+                u = dict(u)
+            else:
+                name, abbr = (u, "") if isinstance(u, str) else u
+                u = {"name": name, "abbreviation": abbr}
+            self.units.append({"id": f"unit-{u['name']}", "name": u["name"], "pluralName": u.get("pluralName"),
+                               "abbreviation": u.get("abbreviation", ""), "pluralAbbreviation": u.get("pluralAbbreviation", ""),
+                               "aliases": [{"name": a} for a in u.get("aliases", [])]})
         self.tags: list[dict] = [{"id": f"tag-{t}", "name": t, "slug": t.lower()} for t in tags]
         self.categories: list[dict] = [{"id": f"cat-{c}", "name": c, "slug": c.lower()} for c in categories]
         self.recipes: dict[str, dict] = {}
@@ -79,11 +89,12 @@ class FakeMealie:
                 raise MealieError("Mealie POST /api/parser/ingredients -> 500: boom")
             return [{"input": l, "confidence": {}, "ingredient": self.parser(l)} for l in json["ingredients"]]
         if path == "/api/foods":
-            food = {"id": f"food-new-{len(self.foods)}", "name": json["name"], "pluralName": None}
+            food = {"id": f"food-new-{len(self.foods)}", "name": json["name"], "pluralName": None, "aliases": []}
             self.foods.append(food)
             return copy.deepcopy(food)
         if path == "/api/units":
-            unit = {"id": f"unit-new-{len(self.units)}", "name": json["name"], "pluralName": None, "abbreviation": ""}
+            unit = {"id": f"unit-new-{len(self.units)}", "name": json["name"], "pluralName": None, "abbreviation": "",
+                    "pluralAbbreviation": "", "aliases": []}
             self.units.append(unit)
             return copy.deepcopy(unit)
         if path == "/api/organizers/tags":

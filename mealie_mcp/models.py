@@ -6,7 +6,16 @@ from pydantic import BaseModel, Field
 
 
 class IngredientItem(BaseModel):
-    text: str = Field(description='One ingredient, one food: "amount unit food, note", e.g. "25 g boter, koud".')
+    """One ingredient, already split into its parts."""
+
+    food: str | None = Field(default=None, description=(
+        'The plain food, as named in the user\'s Mealie food list, usually singular: "potato", "chicken thigh", '
+        '"olive oil". No brackets, brands, varieties, shop names or preparation here; those go in `note`. '
+        "Leave null only for a line that is not a food (it is then kept as plain text)."))
+    quantity: float | None = Field(default=None, description='Amount as a number (0.5 for "½"); null for "to taste".')
+    unit: str | None = Field(default=None, description='Unit: "g", "ml", "tbsp", "tsp", "clove", "pinch"...; null for "2 eggs".')
+    note: str = Field(default="", description='Everything else: preparation, variety, local/shop name, brand ("waxy, vastkokend").')
+    text: str | None = Field(default=None, description="The line as written in the recipe (kept as the original text).")
     key: str | None = Field(default=None, description="Short unique id for this line, used by steps' `uses`.")
 
 
