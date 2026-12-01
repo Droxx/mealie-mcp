@@ -94,18 +94,17 @@ Deployment:
   in Cloudflare, in Mealie (the Claude user, its token, the backup) and in the
   Claude app, following exact steps we write. This laptop has no SSH access to
   Unraid. We write and test the code and push it to the fork.
-- Unraid, Docker Compose at `/mnt/pool/appdata/mealie-mcp`, built on Unraid
+- Unraid, Docker Compose at `/mnt/user/appdata/mealie-mcp`, built on Unraid
   from the fork's release tag, using the tag's source tarball (my call: no
   registry needed, and the code that runs is the tagged code). `./data` (tokens, a few KB) is mounted, so nothing is
-  written inside the container. Host port `3233`, which is free.
-- `MEALIE_URL=http://192.168.27.20:3232`, Mealie's address on the home network.
-- Public hostname `mealie-mcp.lennonparty.org`: a Cloudflare DNS record
-  (proxied), then a Nginx Proxy Manager proxy host to `192.168.27.20:3233`.
-  The connector URL in Claude is `https://mealie-mcp.lennonparty.org/mcp`.
-- Cloudflare: the zone is geo-blocked to a few EU countries and Anthropic's
-  IPs are allowed. Both must apply to the new hostname. The owner's phone
-  must be in an allowed country when signing in, because the login page opens
-  in the phone's browser.
+  written inside the container. Host port: a free one, set as `MCP_HOST_PORT`.
+- `MEALIE_URL=http://<unraid-ip>:<mealie-port>`, Mealie's address on the home network.
+- Public hostname `mealie-mcp.example.com`: a Cloudflare DNS record
+  (proxied), then a Nginx Proxy Manager proxy host to `<unraid-ip>:<connector-port>`.
+  The connector URL in Claude is `https://mealie-mcp.example.com/mcp`.
+- Cloudflare: any WAF rules on the zone must let Anthropic's servers
+  (`160.79.104.0/21`) reach the new hostname, and let the owner's phone reach
+  the login page, which opens in the phone's browser.
 - `MCP_ALLOWED_REDIRECT_URIS` is set to the claude.ai and claude.com callbacks
   only.
 - `MCP_LOGIN_PASSWORD` is a long random string, 40 or more characters. The
@@ -120,7 +119,7 @@ Deployment:
 - The three delete tools are off unless `MCP_ENABLE_DELETE_TOOLS=true`
   (refined while planning: this needs no per-tool setting in the app).
 - Tool results include a link to the recipe on the public Mealie
-  (`MEALIE_PUBLIC_URL=https://cooking.lennonparty.org`), so it opens
+  (`MEALIE_PUBLIC_URL=https://mealie.example.com`), so it opens
   straight from the phone (my call, while planning).
 - A Mealie backup is taken before the first write test.
 

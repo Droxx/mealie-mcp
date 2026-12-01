@@ -41,8 +41,8 @@ pytest with pytest-asyncio, and Docker Compose.
   replaces "switch them off in the app", which needs no app setting to
   exist).
 - Container data lives on the mounted `./data` path. The host port is
-  `3233`, `MEALIE_URL=http://192.168.27.20:3232`, and the public URL is
-  `https://mealie-mcp.lennonparty.org`.
+  `MCP_HOST_PORT` (default 8000), `MEALIE_URL=http://<unraid-ip>:<mealie-port>`, and the public URL is
+  `https://mealie-mcp.example.com`.
 - Dependencies are pinned to the versions verified in the 2026-12-01 build:
   mcp==2.2.0, httpx==0.29.0, uvicorn==0.55.0, pydantic==2.14.4,
   pydantic-settings==2.16.3, python-multipart==0.0.34.
@@ -399,10 +399,10 @@ Rules:
 
 **Files:**
 - Create: `deploy/unraid/docker-compose.yml`, which builds from `../..`, maps
-  port `3233:8000`, mounts `./data:/data` and sets `restart: unless-stopped`
+  port `${MCP_HOST_PORT:-8000}:8000`, mounts `./data:/data` and sets `restart: unless-stopped`
 - Create: `deploy/unraid/.env.example`, filled with the owner's values from
   Global Constraints, a password placeholder, and
-  `MEALIE_PUBLIC_URL=https://cooking.lennonparty.org`
+  `MEALIE_PUBLIC_URL=https://mealie.example.com`
 - Create: `deploy/unraid/GUIDE.md`, the owner's step-by-step guide
 - Create: `skill/save-to-mealie.md`, the section to paste into the owner's
   recipe-brainstorming skill
@@ -413,21 +413,21 @@ commands:
 2. Create the Mealie user "Claude": not an admin, with "can organize" on,
    in the owner's household. Log in as that user and create an API token.
 3. On Unraid, download the release tag's tarball to
-   `/mnt/pool/appdata/mealie-mcp`. Copy `.env.example` to `.env` and fill it
+   `/mnt/user/appdata/mealie-mcp`. Copy `.env.example` to `.env` and fill it
    in. The password comes from `openssl rand -base64 36`. Then run
    `docker compose up -d --build` and
-   `curl -s localhost:3233/healthz` → `{"ok": true, "mealie": "reachable"}`.
+   `curl -s localhost:8000/healthz` → `{"ok": true, "mealie": "reachable"}`.
    The build adds about 250 MB to Unraid's Docker image.
 4. In Cloudflare, add a proxied DNS record `mealie-mcp`, the same kind as
-   `cooking`. Check that the geo-block and the Anthropic IP allow rules
-   cover the new hostname.
-5. In Nginx Proxy Manager, add a proxy host `mealie-mcp.lennonparty.org`
-   → `http://192.168.27.20:3233`, using the same SSL set-up as `cooking`. In
+   the Mealie record. Check that the WAF rules let Anthropic's IP range
+   reach the new hostname.
+5. In Nginx Proxy Manager, add a proxy host `mealie-mcp.example.com`
+   → `http://<unraid-ip>:<connector-port>`, using the same SSL set-up as the Mealie host. In
    the Advanced field, put
    `proxy_buffering off; proxy_read_timeout 300s;`.
-6. Check `https://mealie-mcp.lennonparty.org/healthz` from the phone.
+6. Check `https://mealie-mcp.example.com/healthz` from the phone.
 7. In the Claude app, go to Settings → Connectors → Add custom connector,
-   with URL `https://mealie-mcp.lennonparty.org/mcp` and the client ID and
+   with URL `https://mealie-mcp.example.com/mcp` and the client ID and
    secret left empty. Enter the password on the login page. This must be
    done from an allowed country.
 8. Troubleshooting: what the logs say (`docker compose logs -f`) for a
@@ -447,7 +447,7 @@ step after "Cook-ready check" that offers to save to Mealie, and it says to:
 - [ ] **Step 1: Write the files.**
 - [ ] **Step 2: Dry-run the kit locally.** Copy `deploy/unraid` to a scratch
   folder with a test `.env` that points at the Task 5 Mealie. Run
-  `docker compose up -d --build`, then `curl localhost:3233/healthz`.
+  `docker compose up -d --build`, then `curl localhost:8000/healthz`.
   Expected: `{"ok": true, "mealie": "reachable"}`. Then tear it down.
 - [ ] **Step 3: Commit, push, and open a PR** from
   `feat/claude-phone-connector` into the fork's `main`. The owner merges it.
