@@ -18,13 +18,14 @@ def _match(items: list[dict], name: str, fields=("name", "pluralName", "abbrevia
 
 
 class FakeMealie:
-    def __init__(self, foods=(), units=(), tags=(), group_slug: str = "home"):
+    def __init__(self, foods=(), units=(), tags=(), categories=(), group_slug: str = "home"):
         self.foods: list[dict] = [{"id": f"food-{n}", "name": n, "pluralName": None} for n in foods]
         self.units: list[dict] = []
         for u in units:
             name, abbr = (u, "") if isinstance(u, str) else u
             self.units.append({"id": f"unit-{name}", "name": name, "pluralName": None, "abbreviation": abbr})
         self.tags: list[dict] = [{"id": f"tag-{t}", "name": t, "slug": t.lower()} for t in tags]
+        self.categories: list[dict] = [{"id": f"cat-{c}", "name": c, "slug": c.lower()} for c in categories]
         self.recipes: dict[str, dict] = {}
         self.group_slug = group_slug
         self.calls: list[tuple[str, str, Any]] = []
@@ -60,6 +61,8 @@ class FakeMealie:
             return {"items": copy.deepcopy(self.units)}
         if path == "/api/organizers/tags":
             return {"items": copy.deepcopy(self.tags)}
+        if path == "/api/organizers/categories":
+            return {"items": copy.deepcopy(self.categories)}
         if path == "/api/users/self":
             return {"groupSlug": self.group_slug}
         if path.startswith("/api/recipes/"):
@@ -87,6 +90,10 @@ class FakeMealie:
             tag = {"id": f"tag-new-{len(self.tags)}", "name": json["name"], "slug": json["name"].lower()}
             self.tags.append(tag)
             return copy.deepcopy(tag)
+        if path == "/api/organizers/categories":
+            cat = {"id": f"cat-new-{len(self.categories)}", "name": json["name"], "slug": json["name"].lower()}
+            self.categories.append(cat)
+            return copy.deepcopy(cat)
         if path == "/api/recipes":
             slug = re.sub(r"[^a-z0-9]+", "-", json["name"].lower()).strip("-")
             self.recipes[slug] = {

@@ -24,22 +24,32 @@ def build_steps(steps: list[Step], key_to_ref: dict[str, str]) -> tuple[list[dic
     return payloads, warnings
 
 
-async def resolve_tags(client: Any, names: list[str]) -> tuple[list[dict], list[str]]:
-    existing = (await client.get("/api/organizers/tags", {"perPage": -1})).get("items", [])
-    tags, created = [], []
+async def _resolve_organizers(client: Any, kind: str, names: list[str]) -> tuple[list[dict], list[str]]:
+    """Match names to existing tags or categories (case-insensitive) and create missing ones."""
+    path = f"/api/organizers/{kind}"
+    existing = (await client.get(path, {"perPage": -1})).get("items", [])
+    found, created = [], []
     for name in names:
         name = name.strip()
         if not name:
             continue
-        tag = next((t for t in existing if t["name"].strip().lower() == name.lower()), None)
-        if tag is None:
-            tag = await client.post("/api/organizers/tags", {"name": name})
-            existing.append(tag)
+        item = next((t for t in existing if t["name"].strip().lower() == name.lower()), None)
+        if item is None:
+            item = await client.post(path, {"name": name})
+            existing.append(item)
             created.append(name)
-        payload = {"id": tag["id"], "name": tag["name"], "slug": tag["slug"]}
-        if payload not in tags:
-            tags.append(payload)
-    return tags, created
+        payload = {"id": item["id"], "name": item["name"], "slug": item["slug"]}
+        if payload not in found:
+            found.append(payload)
+    return found, created
+
+
+async def resolve_tags(client: Any, names: list[str]) -> tuple[list[dict], list[str]]:
+    return await _resolve_organizers(client, "tags", names)
+
+
+async def resolve_categories(client: Any, names: list[str]) -> tuple[list[dict], list[str]]:
+    return await _resolve_organizers(client, "categories", names)
 
 
 async def _recipe_url(client: Any, public_base: str | None, slug: str) -> str | None:
@@ -71,12 +81,13 @@ def _times(patch: dict, servings, prep_time, cook_time, total_time) -> None:
 
 
 async def _result(client: Any, recipe: dict, public_base: str | None, *, new_foods=(), new_units=(),
-                  new_tags=(), plain_text=(), warnings=()) -> dict:
+                  new_tags=(), new_categories=(), plain_text=(), warnings=()) -> dict:
     out = recipe_full(recipe)
     out.update({
         "new_foods": list(new_foods),
         "new_units": list(new_units),
         "new_tags": list(new_tags),
+        "new_categories": list(new_categories),
         "plain_text": list(plain_text),
         "warnings": list(warnings),
     })
@@ -100,11 +111,13 @@ async def create_recipe_flow(
     source_url: str | None = None,
     notes: list[Note] | None = None,
     tags: list[str] | None = None,
+    categories: list[str] | None = None,
     public_base: str | None = None,
 ) -> dict:
     build = await build_ingredients(client, ingredient_groups)
     step_payloads, step_warnings = build_steps(steps, build.key_to_ref)
     tag_payloads, new_tags = await resolve_tags(client, tags or [])
+    category_payloads, new_categories = await resolve_categories(client, categories or [])
 
     slug = await client.post("/api/recipes", {"name": name})
     patch: dict[str, Any] = {
@@ -113,6 +126,7 @@ async def create_recipe_flow(
         "recipeInstructions": step_payloads,
         "notes": [{"title": n.title, "text": n.text} for n in (notes or [])],
         "tags": tag_payloads,
+        "recipeCategory": category_payloads,
     }
     _times(patch, servings, prep_time, cook_time, total_time)
     if source_url:
@@ -127,7 +141,8 @@ async def create_recipe_flow(
             fate = f"an empty recipe {slug!r} was left behind; fill it with update_recipe(slug={slug!r})"
         raise MealieError(f"Saving the recipe failed ({e}); {fate}.") from e
     return await _result(client, recipe, public_base, new_foods=build.new_foods, new_units=build.new_units,
-                         new_tags=new_tags, plain_text=build.plain_text, warnings=build.warnings + step_warnings)
+                         new_tags=new_tags, new_categories=new_categories, plain_text=build.plain_text,
+                         warnings=build.warnings + step_warnings)
 
 
 STEP_LINKS_CLEARED = "Step ingredient links were cleared because the ingredient list was replaced; pass steps to relink."
@@ -148,6 +163,7 @@ async def update_recipe_flow(
     rating: int | None = None,
     notes: list[Note] | None = None,
     tags: list[str] | None = None,
+    categories: list[str] | None = None,
     public_base: str | None = None,
 ) -> dict:
     patch: dict[str, Any] = {}
@@ -156,6 +172,7 @@ async def update_recipe_flow(
     new_units: list[str] = []
     plain_text: list[str] = []
     new_tags: list[str] = []
+    new_categories: list[str] = []
     if name is not None:
         patch["name"] = name
     if description is not None:
@@ -167,6 +184,8 @@ async def update_recipe_flow(
         patch["notes"] = [{"title": n.title, "text": n.text} for n in notes]
     if tags is not None:
         patch["tags"], new_tags = await resolve_tags(client, tags)
+    if categories is not None:
+        patch["recipeCategory"], new_categories = await resolve_categories(client, categories)
 
     current = None
     if ingredient_groups is not None:
@@ -193,7 +212,7 @@ async def update_recipe_flow(
         raise ValueError("nothing to update")
     recipe = await client.patch(f"/api/recipes/{slug}", patch)
     return await _result(client, recipe, public_base, new_foods=new_foods, new_units=new_units,
-                         new_tags=new_tags, plain_text=plain_text, warnings=warnings)
+                         new_tags=new_tags, new_categories=new_categories, plain_text=plain_text, warnings=warnings)
 
 
 def _existing_line_text(ing: dict) -> str:

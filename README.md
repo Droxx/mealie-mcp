@@ -15,7 +15,7 @@ A remote MCP server for [Mealie](https://mealie.io) that you can add to Claude a
 | `search_recipes` | Free-text search, filter by tag/category slug, paginated summaries |
 | `get_recipe` | Full recipe: ingredients, steps, notes, nutrition |
 | `import_recipe_from_url` | Scrape a recipe web page into Mealie |
-| `create_recipe` / `update_recipe` | Save or change a recipe, **fully parsed**: each ingredient line goes through Mealie's own parser and is linked to your foods and units (missing ones are created and reported), grouped under headings, with steps linked to the ingredients they use, plus notes and tags |
+| `create_recipe` / `update_recipe` | Save or change a recipe, **fully parsed**: each ingredient line goes through Mealie's own parser and is linked to your foods and units (missing ones are created and reported), grouped under headings, with steps linked to the ingredients they use, plus notes, tags and categories (matched to existing ones, created when missing) |
 | `parse_recipe_ingredients` | Parse an existing recipe's plain-text ingredient lines in place |
 | `delete_recipe` | Delete a recipe (only with `MCP_ENABLE_DELETE_TOOLS=true`) |
 | `set_recipe_image` | Set a recipe picture from an image URL or base64 data |

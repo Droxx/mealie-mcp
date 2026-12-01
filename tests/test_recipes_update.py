@@ -116,3 +116,20 @@ async def test_parse_existing_builds_amount_when_display_missing():
     m.recipes["saus"]["recipeIngredient"][0].update({"quantity": 2, "note": "eieren", "display": ""})
     await parse_existing_flow(m, "saus")
     assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["2 eieren"]]
+
+
+async def test_update_categories_only():
+    m = seeded()
+    m.categories = [{"id": "cat-1", "name": "Sauces", "slug": "sauces"}]
+    out = await update_recipe_flow(m, "saus", categories=["sauces", "Quick"])
+    assert patches(m) == [{"recipeCategory": [
+        {"id": "cat-1", "name": "Sauces", "slug": "sauces"},
+        {"id": "cat-new-1", "name": "Quick", "slug": "quick"},
+    ]}]
+    assert out["new_categories"] == ["Quick"]
+
+
+async def test_update_empty_categories_clears_them():
+    m = seeded()
+    await update_recipe_flow(m, "saus", categories=[])
+    assert patches(m) == [{"recipeCategory": []}]

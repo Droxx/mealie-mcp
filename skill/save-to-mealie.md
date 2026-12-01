@@ -38,11 +38,13 @@ so it can scale servings, so write for the parser, not for reading:
   food list, so they match existing foods instead of creating new ones. If
   unsure, check a recipe with `get_recipe` first.
 - **Tags:** 2–4 short ones (cuisine, main ingredient, occasion).
+- **Categories:** pick from the cook's existing categories where they fit
+  (`list_tags_and_categories`); only add a new one when nothing fits.
 - **Also send:** servings, and prep, cook and total time.
 
 After saving:
 - Tell the cook which **new foods and units** were added to Mealie (`new_foods`,
-  `new_units`). Say "none" if there were none.
+  `new_units`), and any new tags or categories. Say "none" if there were none.
 - Mention any `plain_text` lines that couldn't be parsed.
 - Share the `url`.
 

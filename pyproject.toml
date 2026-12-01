@@ -1,6 +1,6 @@
 [project]
 name = "mealie-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Remote MCP server for Mealie, with built-in OAuth so it can be added as a Claude custom connector (web / desktop / mobile)."
 requires-python = ">=3.12"
 dependencies = [

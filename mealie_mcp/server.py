@@ -169,6 +169,7 @@ async def create_recipe(
     source_url: str | None = None,
     notes: list[Note] | None = None,
     tags: list[str] | None = None,
+    categories: list[str] | None = None,
 ) -> dict[str, Any]:
     """Save a new recipe to Mealie, fully parsed so Mealie can scale it.
 
@@ -180,15 +181,18 @@ async def create_recipe(
       may appear under two headings.
     - Give each line a short unique `key` and list, per step, the keys that step uses
       in `uses`; Mealie's Cook Mode then shows those (scaled) amounts with the step.
-    - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags.
+    - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags. Categories: use the
+      user's existing ones where they fit (see list_tags_and_categories).
     - The result lists `new_foods` and `new_units` that were created in Mealie:
       ALWAYS tell the user which ones were added. `plain_text` lines could not be
-      parsed; `warnings` explain anything left out. Share `url` with the user.
+      parsed; `warnings` explain anything left out. New tags and categories are in
+      `new_tags` / `new_categories`. Share `url` with the user.
     """
     return await create_recipe_flow(
         mealie(), name=name, ingredient_groups=ingredient_groups, steps=steps, description=description,
         servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time,
-        source_url=source_url, notes=notes, tags=tags, public_base=settings.mealie_public_base,
+        source_url=source_url, notes=notes, tags=tags, categories=categories,
+        public_base=settings.mealie_public_base,
     )
 
 
@@ -206,10 +210,13 @@ async def update_recipe(
     rating: int | None = None,
     notes: list[Note] | None = None,
     tags: list[str] | None = None,
+    categories: list[str] | None = None,
 ) -> dict[str, Any]:
     """Change an existing recipe (any recipe, including ones the user wrote). Only the
-    fields you pass change. `ingredient_groups`, `steps`, `notes` and `tags` replace the
-    whole list when given; write ingredients exactly as for create_recipe (one food per
+    fields you pass change. `ingredient_groups`, `steps`, `notes`, `tags` and `categories`
+    replace the whole list when given (pass the full list you want; [] clears it). Tags and
+    categories are matched to existing ones by name, case-insensitively, and created if
+    missing; write ingredients exactly as for create_recipe (one food per
     line, headings per component, keys + `uses`). To relink steps without replacing the
     ingredients, pass only `steps` and use the ingredient `key`s that get_recipe shows.
     Replacing ingredients without passing steps clears the steps' ingredient links.
@@ -217,7 +224,7 @@ async def update_recipe(
     return await update_recipe_flow(
         mealie(), slug, name=name, description=description, ingredient_groups=ingredient_groups, steps=steps,
         servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time, rating=rating,
-        notes=notes, tags=tags, public_base=settings.mealie_public_base,
+        notes=notes, tags=tags, categories=categories, public_base=settings.mealie_public_base,
     )
 
 

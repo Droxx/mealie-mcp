@@ -16,7 +16,7 @@ import pytest
 
 from mealie_mcp.mealie import MealieClient
 from mealie_mcp.models import IngredientGroup, IngredientItem, Note, Step
-from mealie_mcp.recipes import create_recipe_flow, parse_existing_flow
+from mealie_mcp.recipes import create_recipe_flow, parse_existing_flow, update_recipe_flow
 
 pytestmark = pytest.mark.skipif(not os.environ.get("LIVE_MEALIE_URL"), reason="LIVE_MEALIE_URL not set")
 
@@ -168,3 +168,15 @@ async def test_live_oauth_and_tools_e2e():
         assert not res.get("isError"), res
         data = res.get("structuredContent") or json.loads(res["content"][0]["text"])
         assert "new_foods" in data and data["instructions"][0]["uses"] == [data["ingredients"][0]["key"]]
+
+
+async def test_live_update_categories_on_existing_recipe(admin, claude):
+    slug = await admin.post("/api/recipes", {"name": f"Live categories {uuid.uuid4().hex[:6]}"})
+    cat = await admin.post("/api/organizers/categories", {"name": f"Dinner {uuid.uuid4().hex[:4]}"})
+    await admin.patch(f"/api/recipes/{slug}", {"recipeCategory": [{"id": cat["id"], "name": cat["name"], "slug": cat["slug"]}]})
+    new_name = f"Baking {uuid.uuid4().hex[:4]}"
+    out = await update_recipe_flow(claude, slug, categories=[cat["name"].upper(), new_name])
+    r = await admin.get(f"/api/recipes/{slug}")
+    assert [c["name"] for c in r["recipeCategory"]] == [cat["name"], new_name]
+    assert out["new_categories"] == [new_name]
+    assert sorted(out["categories"]) == sorted([cat["name"], new_name])

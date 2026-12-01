@@ -128,3 +128,14 @@ async def test_url_lookup_failure_still_returns_saved_recipe():
     out = await create_recipe_flow(m, name="Taart", ingredient_groups=groups(), steps=[],
                                    public_base="https://cooking.example")
     assert out["slug"] == "taart" and "url" not in out
+
+
+async def test_create_sets_categories_reusing_existing():
+    m = FakeMealie(foods=["boter", "bloem"], units=[("gram", "g")], categories=["dinner"])
+    out = await create_recipe_flow(m, name="Taart", ingredient_groups=groups(), steps=[],
+                                   categories=["Dinner", "Baking"])
+    assert last_patch(m)["recipeCategory"] == [
+        {"id": "cat-dinner", "name": "dinner", "slug": "dinner"},
+        {"id": "cat-new-1", "name": "Baking", "slug": "baking"},
+    ]
+    assert out["new_categories"] == ["Baking"]
