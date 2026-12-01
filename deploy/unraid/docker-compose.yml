@@ -1,0 +1,14 @@
+# Mealie connector for Claude, on Unraid.
+# Lives in /mnt/pool/appdata/mealie-mcp next to .env, data/ and src/ (the release
+# source). See GUIDE.md.
+services:
+  mealie-mcp:
+    build: ./src
+    image: mealie-mcp:local
+    container_name: mealie-mcp
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data   # login tokens (a few KB); never inside the image
+    ports:
+      - "3233:8000"
