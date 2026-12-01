@@ -97,3 +97,34 @@ def test_recipe_full_shape():
     assert out["ingredients"][0] == {"key": "ref1", "section": "Voor het deeg", "text": "25 gram boter"}
     assert out["ingredients"][1] == {"key": "ref2", "section": None, "text": "snufje zout"}
     assert out["instructions"][0] == {"n": 1, "section": None, "text": "Meng.", "uses": ["ref1", "ref2"]}
+
+
+async def test_failed_patch_removes_stub_and_says_so():
+    import pytest
+    from mealie_mcp.mealie import MealieError
+    m = FakeMealie(foods=["boter", "bloem"], units=[("gram", "g")])
+
+    async def patch(path, json=None):
+        raise MealieError("Mealie PATCH -> 422: bad")
+
+    m.patch = patch
+    with pytest.raises(MealieError) as e:
+        await create_recipe_flow(m, name="Taart", ingredient_groups=groups(), steps=[])
+    assert "taart" not in m.recipes
+    assert "422" in str(e.value) and "removed" in str(e.value)
+
+
+async def test_url_lookup_failure_still_returns_saved_recipe():
+    from mealie_mcp.mealie import MealieError
+    m = FakeMealie(foods=["boter", "bloem"], units=[("gram", "g")])
+    real_get = m.get
+
+    async def get(path, params=None):
+        if path == "/api/users/self":
+            raise MealieError("Mealie GET /api/users/self -> 500")
+        return await real_get(path, params)
+
+    m.get = get
+    out = await create_recipe_flow(m, name="Taart", ingredient_groups=groups(), steps=[],
+                                   public_base="https://cooking.example")
+    assert out["slug"] == "taart" and "url" not in out

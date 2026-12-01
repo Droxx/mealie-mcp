@@ -102,6 +102,11 @@ class FakeMealie:
         self.recipes[slug].update(copy.deepcopy(json))
         return copy.deepcopy(self.recipes[slug])
 
+    async def delete(self, path: str, params: dict | None = None) -> Any:
+        self.calls.append(("DELETE", path, params))
+        self.recipes.pop(path.rsplit("/", 1)[1], None)
+        return None
+
     async def put(self, path: str, json: Any = None) -> Any:
         self.calls.append(("PUT", path, json))
         raise AssertionError(f"unexpected PUT {path}")

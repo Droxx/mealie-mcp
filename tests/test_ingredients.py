@@ -100,3 +100,36 @@ async def test_plain_text_lines_never_merge():
     m.fail_parser = True
     b = await build_ingredients(m, [group(None, "zout", "zout")])
     assert len(b.ingredients) == 2
+
+
+async def test_failed_food_create_keeps_line_as_plain_text_with_warning():
+    from mealie_mcp.mealie import MealieError
+    m = FakeMealie(foods=["bloem"], units=[("gram", "g")])
+    real_post = m.post
+
+    async def post(path, json=None, params=None):
+        if path == "/api/foods":
+            raise MealieError("Mealie POST /api/foods -> 403: forbidden")
+        return await real_post(path, json, params)
+
+    m.post = post
+    b = await build_ingredients(m, [group(None, "200 g bloem", "25 g boter")])
+    assert b.ingredients[0]["food"]["id"] == "food-bloem"
+    assert b.ingredients[1]["note"] == "25 g boter" and b.ingredients[1]["food"] is None
+    assert b.plain_text == ["25 g boter"]
+    assert any("25 g boter" in w and "403" in w for w in b.warnings)
+
+
+async def test_short_parser_reply_keeps_every_line_as_plain_text():
+    m = FakeMealie(foods=["boter"], units=[("gram", "g")])
+    real_post = m.post
+
+    async def post(path, json=None, params=None):
+        res = await real_post(path, json, params)
+        return res[:1] if path == "/api/parser/ingredients" else res
+
+    m.post = post
+    b = await build_ingredients(m, [group(None, "25 g boter", "200 g bloem")])
+    assert [i["note"] for i in b.ingredients] == ["25 g boter", "200 g bloem"]
+    assert b.plain_text == ["25 g boter", "200 g bloem"]
+    assert any("parsing failed" in w for w in b.warnings)

@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 from .ingredients import FoodUnitCache, build_ingredients, is_plain_text, link_parsed
-from .mealie import recipe_full
+from .mealie import MealieError, recipe_full
 from .models import IngredientGroup, Note, Step
 
 
@@ -47,7 +47,10 @@ async def _recipe_url(client: Any, public_base: str | None, slug: str) -> str | 
         return None
     group_slug = getattr(client, "_group_slug", None)
     if group_slug is None:
-        group_slug = (await client.get("/api/users/self")).get("groupSlug")
+        try:
+            group_slug = (await client.get("/api/users/self")).get("groupSlug")
+        except MealieError:
+            return None  # the recipe is saved; only the link is left out
         try:
             client._group_slug = group_slug
         except AttributeError:
@@ -114,7 +117,15 @@ async def create_recipe_flow(
     _times(patch, servings, prep_time, cook_time, total_time)
     if source_url:
         patch["orgURL"] = source_url
-    recipe = await client.patch(f"/api/recipes/{slug}", patch)
+    try:
+        recipe = await client.patch(f"/api/recipes/{slug}", patch)
+    except MealieError as e:
+        try:
+            await client.delete(f"/api/recipes/{slug}")
+            fate = f"the empty recipe {slug!r} was removed, so it is safe to try again"
+        except MealieError:
+            fate = f"an empty recipe {slug!r} was left behind; fill it with update_recipe(slug={slug!r})"
+        raise MealieError(f"Saving the recipe failed ({e}); {fate}.") from e
     return await _result(client, recipe, public_base, new_foods=build.new_foods, new_units=build.new_units,
                          new_tags=new_tags, plain_text=build.plain_text, warnings=build.warnings + step_warnings)
 
@@ -185,6 +196,16 @@ async def update_recipe_flow(
                          new_tags=new_tags, plain_text=plain_text, warnings=warnings)
 
 
+def _existing_line_text(ing: dict) -> str:
+    """Text to parse for an unparsed line, keeping an amount stored in Mealie's amount field."""
+    note = (ing.get("note") or "").strip()
+    qty = ing.get("quantity")
+    if not qty:
+        return note
+    display = (ing.get("display") or "").strip()
+    return display or f"{qty:g} {note}"
+
+
 async def parse_existing_flow(client: Any, slug: str, public_base: str | None = None) -> dict:
     recipe = await client.get(f"/api/recipes/{slug}")
     ingredients = recipe.get("recipeIngredient") or []
@@ -195,7 +216,7 @@ async def parse_existing_flow(client: Any, slug: str, public_base: str | None = 
         return out
 
     cache = FoodUnitCache(client)
-    payloads, warnings = await link_parsed(client, [ingredients[i]["note"].strip() for i in todo], cache)
+    payloads, warnings = await link_parsed(client, [_existing_line_text(ingredients[i]) for i in todo], cache)
     parsed_count, still_plain = 0, []
     new_list = list(ingredients)
     for i, payload in zip(todo, payloads):

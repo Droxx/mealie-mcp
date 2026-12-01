@@ -47,9 +47,10 @@ nano .env
 
 In `.env`, fill in two values:
 - `MEALIE_API_TOKEN`: the token from step 2.
-- `MCP_LOGIN_PASSWORD`: a long random password. Generate it in your password
-  manager (a 5+ word passphrase or 32+ characters) so you can paste it on your
-  phone in step 7.
+- `MCP_LOGIN_PASSWORD`: 40 or more random characters, generated in your
+  password manager. You'll copy and paste it on your phone in step 7, so length
+  costs nothing. The login page's lockout can be fooled, so this length is the
+  real protection.
 
 Then build and start it:
 

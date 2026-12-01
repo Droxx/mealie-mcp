@@ -84,8 +84,13 @@ async def link_parsed(client: Any, lines: list[str], cache: FoodUnitCache) -> tu
         parsed = await client.post("/api/parser/ingredients", {"parser": "nlp", "ingredients": lines})
     except MealieError as e:
         return [plain_text_line(l) for l in lines], [f"Ingredient parsing failed; saved as plain text: {e}"]
+    if not isinstance(parsed, list) or len(parsed) != len(lines):
+        got = len(parsed) if isinstance(parsed, list) else type(parsed).__name__
+        return [plain_text_line(l) for l in lines], [
+            f"Ingredient parsing failed (Mealie returned {got} results for {len(lines)} lines); saved as plain text"]
 
     out: list[dict] = []
+    warnings: list[str] = []
     for line, result in zip(lines, parsed):
         ing = (result or {}).get("ingredient") or {}
         food_in = ing.get("food") or {}
@@ -93,15 +98,20 @@ async def link_parsed(client: Any, lines: list[str], cache: FoodUnitCache) -> tu
         if not food_name:
             out.append(plain_text_line(line))
             continue
-        food = food_in if food_in.get("id") else (await cache.get_or_create_food(food_name))[0]
         unit_in = ing.get("unit") or {}
         unit_name = (unit_in.get("name") or "").strip()
-        if unit_in.get("id"):
-            unit = unit_in
-        elif unit_name:
-            unit = (await cache.get_or_create_unit(unit_name))[0]
-        else:
-            unit = None
+        try:
+            food = food_in if food_in.get("id") else (await cache.get_or_create_food(food_name))[0]
+            if unit_in.get("id"):
+                unit = unit_in
+            elif unit_name:
+                unit = (await cache.get_or_create_unit(unit_name))[0]
+            else:
+                unit = None
+        except MealieError as e:
+            warnings.append(f"Could not link {line!r}; saved as plain text: {e}")
+            out.append(plain_text_line(line))
+            continue
         out.append({
             "quantity": ing.get("quantity") or 0,
             "unit": unit,
@@ -110,7 +120,7 @@ async def link_parsed(client: Any, lines: list[str], cache: FoodUnitCache) -> tu
             "originalText": line,
             "display": "",
         })
-    return out, []
+    return out, warnings
 
 
 def _merge_key(payload: dict) -> tuple | None:

@@ -101,3 +101,18 @@ async def test_parse_existing_gives_missing_reference_id_a_uuid():
     m.recipes["saus"]["recipeIngredient"][0]["referenceId"] = None
     await parse_existing_flow(m, "saus")
     assert patches(m)[0]["recipeIngredient"][0]["referenceId"]
+
+
+async def test_parse_existing_keeps_stored_quantity():
+    m = seeded()
+    m.recipes["saus"]["recipeIngredient"][0].update({"quantity": 2, "note": "eieren", "display": "2 eieren"})
+    await parse_existing_flow(m, "saus")
+    assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["2 eieren"]]
+    assert patches(m)[0]["recipeIngredient"][0]["quantity"] == 2
+
+
+async def test_parse_existing_builds_amount_when_display_missing():
+    m = seeded()
+    m.recipes["saus"]["recipeIngredient"][0].update({"quantity": 2, "note": "eieren", "display": ""})
+    await parse_existing_flow(m, "saus")
+    assert [b["ingredients"] for b in m.posts_to("/api/parser/ingredients")] == [["2 eieren"]]

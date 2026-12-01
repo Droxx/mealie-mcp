@@ -179,7 +179,7 @@ async def create_recipe(
       use one group with title null when the recipe has no components. The same food
       may appear under two headings.
     - Give each line a short unique `key` and list, per step, the keys that step uses
-      in `uses`; Mealie then shows those (scaled) amounts under the step.
+      in `uses`; Mealie's Cook Mode then shows those (scaled) amounts with the step.
     - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags.
     - The result lists `new_foods` and `new_units` that were created in Mealie:
       ALWAYS tell the user which ones were added. `plain_text` lines could not be
