@@ -117,8 +117,11 @@ Deployment:
   That user gets "can organize" (tested: enough to edit any household recipe
   and to create foods, units and tags). If testing hits a 403, we widen it
   then. Admin stays off.
-- The three delete tools are set to "never allow" in the app's connector
-  settings. If the app has no such setting, they are removed in the fork.
+- The three delete tools are off unless `MCP_ENABLE_DELETE_TOOLS=true`
+  (refined while planning: this needs no per-tool setting in the app).
+- Tool results include a link to the recipe on the public Mealie
+  (`MEALIE_PUBLIC_URL=https://cooking.lennonparty.org`), so it opens
+  straight from the phone (my call, while planning).
 - A Mealie backup is taken before the first write test.
 
 Skill:
