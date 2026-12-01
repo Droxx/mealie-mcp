@@ -22,7 +22,7 @@ from .auth import MealieOAuthProvider
 from .config import Settings
 from .mealie import MealieClient, plan_entry, recipe_full, recipe_summary, shopping_item
 from .models import IngredientGroup, Note, Step
-from .recipes import create_recipe_flow
+from .recipes import create_recipe_flow, parse_existing_flow, update_recipe_flow
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("mealie_mcp")
@@ -197,38 +197,38 @@ async def update_recipe(
     slug: str,
     name: str | None = None,
     description: str | None = None,
-    ingredients: list[str] | None = None,
-    instructions: list[str] | None = None,
-    servings: int | None = None,
+    ingredient_groups: list[IngredientGroup] | None = None,
+    steps: list[Step] | None = None,
+    servings: float | None = None,
     prep_time: str | None = None,
     cook_time: str | None = None,
     total_time: str | None = None,
     rating: int | None = None,
+    notes: list[Note] | None = None,
+    tags: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Update parts of a recipe. Only the fields you pass are changed; ingredients/instructions
-    replace the whole list when given."""
-    patch: dict[str, Any] = {}
-    if name is not None:
-        patch["name"] = name
-    if description is not None:
-        patch["description"] = description
-    if ingredients is not None:
-        patch["recipeIngredient"] = [{"note": line, "display": line} for line in ingredients]
-    if instructions is not None:
-        patch["recipeInstructions"] = [{"text": step} for step in instructions]
-    if servings is not None:
-        patch["recipeServings"] = servings
-    if prep_time is not None:
-        patch["prepTime"] = prep_time
-    if cook_time is not None:
-        patch["performTime"] = cook_time
-    if total_time is not None:
-        patch["totalTime"] = total_time
-    if rating is not None:
-        patch["rating"] = rating
-    if not patch:
-        raise ValueError("nothing to update")
-    return recipe_full(await mealie().patch(f"/api/recipes/{slug}", patch))
+    """Change an existing recipe (any recipe, including ones the user wrote). Only the
+    fields you pass change. `ingredient_groups`, `steps`, `notes` and `tags` replace the
+    whole list when given; write ingredients exactly as for create_recipe (one food per
+    line, headings per component, keys + `uses`). To relink steps without replacing the
+    ingredients, pass only `steps` and use the ingredient `key`s that get_recipe shows.
+    Replacing ingredients without passing steps clears the steps' ingredient links.
+    ALWAYS tell the user which `new_foods` and `new_units` were created."""
+    return await update_recipe_flow(
+        mealie(), slug, name=name, description=description, ingredient_groups=ingredient_groups, steps=steps,
+        servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time, rating=rating,
+        notes=notes, tags=tags, public_base=settings.mealie_public_base,
+    )
+
+
+@mcp.tool(annotations=WRITE)
+async def parse_recipe_ingredients(slug: str) -> dict[str, Any]:
+    """Parse an existing recipe's plain-text ingredient lines in place with Mealie's
+    parser, linking them to the user's foods and units so the recipe scales. Lines
+    that are already parsed, headings and step links are kept. Returns `parsed_count`;
+    lines still in `plain_text` could not be parsed. ALWAYS tell the user which
+    `new_foods` and `new_units` were created."""
+    return await parse_existing_flow(mealie(), slug, public_base=settings.mealie_public_base)
 
 
 _IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
