@@ -1,0 +1,21 @@
+# Throwaway stack for the live tests. See tests/live/README.md.
+name: mealie-mcp-live
+services:
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:nightly
+    ports: ["127.0.0.1:9925:9000"]
+    environment:
+      ALLOW_SIGNUP: "false"
+      BASE_URL: http://localhost:9925
+
+  mcp:
+    build: ../..
+    ports: ["127.0.0.1:8001:8000"]
+    environment:
+      MEALIE_URL: http://mealie:9000
+      MEALIE_API_TOKEN: ${LIVE_CLAUDE_TOKEN:-unset}
+      MEALIE_PUBLIC_URL: http://localhost:9925
+      PUBLIC_URL: https://mealie-mcp.example.test
+      MCP_LOGIN_PASSWORD: live-test-password-0123456789
+      MCP_ALLOWED_REDIRECT_URIS: https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback
+    depends_on: [mealie]
