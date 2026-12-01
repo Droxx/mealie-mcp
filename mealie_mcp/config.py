@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     mcp_access_token_ttl: int = 3600  # seconds
     mcp_refresh_token_ttl: int = 60 * 60 * 24 * 30  # 30 days
     mcp_scope: str = "mealie"
+    # The delete tools (recipes, shopping list items, meal plan entries) are only
+    # offered to the model when this is true.
+    mcp_enable_delete_tools: bool = False
     # Redirect URIs a dynamically-registered client may use. Claude's hosted surfaces
     # (web/desktop/mobile) use the claude.ai callback; Claude Code uses a loopback
     # redirect on a random port (port is ignored when matching). Muse (Meta AI) uses

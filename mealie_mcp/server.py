@@ -261,7 +261,6 @@ async def set_recipe_image(
     return recipe_full(await mealie().get(f"/api/recipes/{slug}"))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_recipe(slug: str) -> str:
     """Permanently delete a recipe by slug. Confirm with the user first."""
     await mealie().delete(f"/api/recipes/{slug}")
@@ -332,7 +331,6 @@ async def update_shopping_item(
     return shopping_item(await mealie().put(f"/api/households/shopping/items/{item_id}", item))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_shopping_items(item_ids: list[str]) -> str:
     """Remove items from a shopping list by item id."""
     for item_id in item_ids:
@@ -386,7 +384,6 @@ async def add_meal_plan_entry(
     return plan_entry(await mealie().post("/api/households/mealplans", body))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_meal_plan_entry(entry_id: str) -> str:
     """Remove a meal plan entry by its id (from get_meal_plan)."""
     await mealie().delete(f"/api/households/mealplans/{entry_id}")
@@ -400,6 +397,13 @@ async def mealie_get(path: str, params: dict[str, Any] | None = None) -> Any:
     """Read-only GET against any Mealie API path (must start with /api/), for things the other
     tools don't cover. Response is returned raw and may be large."""
     return await mealie().get(path, params)
+
+
+# ---------------------------------------------------------------- delete tools (opt-in)
+
+if settings.mcp_enable_delete_tools:
+    for _fn in (delete_recipe, delete_shopping_items, delete_meal_plan_entry):
+        mcp.tool(annotations=DESTRUCTIVE)(_fn)
 
 
 # ---------------------------------------------------------------- entrypoint
