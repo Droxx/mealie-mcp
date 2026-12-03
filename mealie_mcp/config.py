@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # Mealie
     mealie_url: AnyHttpUrl
     mealie_api_token: str
+    # Public Mealie address used for recipe links in tool results (optional)
+    mealie_public_url: AnyHttpUrl | None = None
 
     # This server
     public_url: AnyHttpUrl
@@ -20,6 +22,9 @@ class Settings(BaseSettings):
     mcp_access_token_ttl: int = 3600  # seconds
     mcp_refresh_token_ttl: int = 60 * 60 * 24 * 30  # 30 days
     mcp_scope: str = "mealie"
+    # The delete tools (recipes, shopping list items, meal plan entries) are only
+    # offered to the model when this is true.
+    mcp_enable_delete_tools: bool = False
     # Redirect URIs a dynamically-registered client may use. Claude's hosted surfaces
     # (web/desktop/mobile) use the claude.ai callback; Claude Code uses a loopback
     # redirect on a random port (port is ignored when matching). Muse (Meta AI) uses
@@ -49,6 +54,10 @@ class Settings(BaseSettings):
     @property
     def public_base(self) -> str:
         return str(self.public_url).rstrip("/")
+
+    @property
+    def mealie_public_base(self) -> str | None:
+        return str(self.mealie_public_url).rstrip("/") if self.mealie_public_url else None
 
     @property
     def mcp_endpoint(self) -> str:

@@ -21,6 +21,8 @@ from mcp_types import ToolAnnotations
 from .auth import MealieOAuthProvider
 from .config import Settings
 from .mealie import MealieClient, plan_entry, recipe_full, recipe_summary, shopping_item
+from .models import IngredientGroup, IngredientItem, Note, Step
+from .recipes import create_recipe_flow, parse_existing_flow, update_recipe_flow
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("mealie_mcp")
@@ -157,34 +159,48 @@ async def import_recipe_from_url(url: str, include_tags: bool = True) -> dict[st
 @mcp.tool(annotations=WRITE)
 async def create_recipe(
     name: str,
-    ingredients: list[str],
-    instructions: list[str],
+    ingredient_groups: list[IngredientGroup],
+    steps: list[Step],
     description: str = "",
-    servings: int | None = None,
+    servings: float | None = None,
     prep_time: str | None = None,
     cook_time: str | None = None,
     total_time: str | None = None,
     source_url: str | None = None,
+    notes: list[Note] | None = None,
+    tags: list[str] | None = None,
+    categories: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Create a recipe from scratch. Ingredients are free-text lines ("2 cups flour");
-    instructions are one string per step. Times are free text ("20 minutes")."""
-    slug = await mealie().post("/api/recipes", {"name": name})
-    patch: dict[str, Any] = {
-        "description": description,
-        "recipeIngredient": [{"note": line, "display": line} for line in ingredients],
-        "recipeInstructions": [{"text": step} for step in instructions],
-    }
-    if servings is not None:
-        patch["recipeServings"] = servings
-    if prep_time:
-        patch["prepTime"] = prep_time
-    if cook_time:
-        patch["performTime"] = cook_time
-    if total_time:
-        patch["totalTime"] = total_time
-    if source_url:
-        patch["orgURL"] = source_url
-    return recipe_full(await mealie().patch(f"/api/recipes/{slug}", patch))
+    """Save a new recipe to Mealie, fully structured so Mealie can scale it.
+
+    - Ingredients: split every line yourself into `quantity` (a number), `unit`, `food`
+      and `note`. `food` is the plain food as the user's Mealie names it, usually
+      singular ("potato", "chicken thigh", "ginger"): no brackets, brands, varieties,
+      local/shop names or preparation; all of that goes in `note` ("waxy, vastkokend",
+      "fresh, grated", "Ratu Culinar"). One food per item: "salt and pepper" is two
+      items. Keep the line as written in `text`. Use food: null only for a line that is
+      not a food. The connector matches foods and units to Mealie's lists (plurals and
+      aliases included) and creates only foods that are truly missing.
+    - Group items under a heading per component (e.g. "For the dough", "For the sauce");
+      use one group with title null when the recipe has no components. The same food
+      may appear under two headings.
+    - Give each item a short unique `key` and list, per step, the keys that step uses
+      in `uses`; Mealie's Cook Mode then shows those (scaled) amounts with the step.
+    - Notes: e.g. the "why it works" lines. Tags: 2-4 short tags. Categories: use the
+      user's existing ones where they fit (see list_tags_and_categories).
+    - The result lists `new_foods` and `new_units` created in Mealie: ALWAYS tell the
+      user which ones were added. `food_matches` shows how each food was linked.
+      `plain_text` lines were stored unlinked; `warnings` explain anything left out.
+      New tags and categories are in `new_tags` / `new_categories`. Share `url`.
+    - Save once. If something looks wrong in the result, fix it with update_recipe
+      on the same slug rather than creating the recipe again.
+    """
+    return await create_recipe_flow(
+        mealie(), name=name, ingredient_groups=ingredient_groups, steps=steps, description=description,
+        servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time,
+        source_url=source_url, notes=notes, tags=tags, categories=categories,
+        public_base=settings.mealie_public_base,
+    )
 
 
 @mcp.tool(annotations=WRITE)
@@ -192,38 +208,44 @@ async def update_recipe(
     slug: str,
     name: str | None = None,
     description: str | None = None,
-    ingredients: list[str] | None = None,
-    instructions: list[str] | None = None,
-    servings: int | None = None,
+    ingredient_groups: list[IngredientGroup] | None = None,
+    steps: list[Step] | None = None,
+    servings: float | None = None,
     prep_time: str | None = None,
     cook_time: str | None = None,
     total_time: str | None = None,
     rating: int | None = None,
+    notes: list[Note] | None = None,
+    tags: list[str] | None = None,
+    categories: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Update parts of a recipe. Only the fields you pass are changed; ingredients/instructions
-    replace the whole list when given."""
-    patch: dict[str, Any] = {}
-    if name is not None:
-        patch["name"] = name
-    if description is not None:
-        patch["description"] = description
-    if ingredients is not None:
-        patch["recipeIngredient"] = [{"note": line, "display": line} for line in ingredients]
-    if instructions is not None:
-        patch["recipeInstructions"] = [{"text": step} for step in instructions]
-    if servings is not None:
-        patch["recipeServings"] = servings
-    if prep_time is not None:
-        patch["prepTime"] = prep_time
-    if cook_time is not None:
-        patch["performTime"] = cook_time
-    if total_time is not None:
-        patch["totalTime"] = total_time
-    if rating is not None:
-        patch["rating"] = rating
-    if not patch:
-        raise ValueError("nothing to update")
-    return recipe_full(await mealie().patch(f"/api/recipes/{slug}", patch))
+    """Change an existing recipe (any recipe, including ones the user wrote). Only the
+    fields you pass change. `ingredient_groups`, `steps`, `notes`, `tags` and `categories`
+    replace the whole list when given (pass the full list you want; [] clears it). Tags and
+    categories are matched to existing ones by name, case-insensitively, and created if
+    missing; write ingredients exactly as for create_recipe (split into quantity, unit,
+    food and note; headings per component; keys + `uses`). To relink steps without replacing the
+    ingredients, pass only `steps` and use the ingredient `key`s that get_recipe shows.
+    Replacing ingredients without passing steps clears the steps' ingredient links.
+    ALWAYS tell the user which `new_foods` and `new_units` were created."""
+    return await update_recipe_flow(
+        mealie(), slug, name=name, description=description, ingredient_groups=ingredient_groups, steps=steps,
+        servings=servings, prep_time=prep_time, cook_time=cook_time, total_time=total_time, rating=rating,
+        notes=notes, tags=tags, categories=categories, public_base=settings.mealie_public_base,
+    )
+
+
+@mcp.tool(annotations=WRITE)
+async def parse_recipe_ingredients(slug: str, items: list[IngredientItem]) -> dict[str, Any]:
+    """Turn an existing recipe's unparsed ingredient lines into linked ones, in place.
+
+    First call get_recipe: each ingredient has a `key`. For every line that is still
+    plain text, split it yourself (quantity, unit, food, note, exactly as for
+    create_recipe) and send it here with that line's `key`. Only the lines you send
+    change; their heading and step links are kept. Returns `parsed_count`,
+    `food_matches`, and `warnings` for keys that don't exist. ALWAYS tell the user which
+    `new_foods` and `new_units` were created."""
+    return await parse_existing_flow(mealie(), slug, items, public_base=settings.mealie_public_base)
 
 
 _IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
@@ -256,7 +278,6 @@ async def set_recipe_image(
     return recipe_full(await mealie().get(f"/api/recipes/{slug}"))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_recipe(slug: str) -> str:
     """Permanently delete a recipe by slug. Confirm with the user first."""
     await mealie().delete(f"/api/recipes/{slug}")
@@ -327,7 +348,6 @@ async def update_shopping_item(
     return shopping_item(await mealie().put(f"/api/households/shopping/items/{item_id}", item))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_shopping_items(item_ids: list[str]) -> str:
     """Remove items from a shopping list by item id."""
     for item_id in item_ids:
@@ -381,7 +401,6 @@ async def add_meal_plan_entry(
     return plan_entry(await mealie().post("/api/households/mealplans", body))
 
 
-@mcp.tool(annotations=DESTRUCTIVE)
 async def delete_meal_plan_entry(entry_id: str) -> str:
     """Remove a meal plan entry by its id (from get_meal_plan)."""
     await mealie().delete(f"/api/households/mealplans/{entry_id}")
@@ -395,6 +414,13 @@ async def mealie_get(path: str, params: dict[str, Any] | None = None) -> Any:
     """Read-only GET against any Mealie API path (must start with /api/), for things the other
     tools don't cover. Response is returned raw and may be large."""
     return await mealie().get(path, params)
+
+
+# ---------------------------------------------------------------- delete tools (opt-in)
+
+if settings.mcp_enable_delete_tools:
+    for _fn in (delete_recipe, delete_shopping_items, delete_meal_plan_entry):
+        mcp.tool(annotations=DESTRUCTIVE)(_fn)
 
 
 # ---------------------------------------------------------------- entrypoint

@@ -15,13 +15,15 @@ A remote MCP server for [Mealie](https://mealie.io) that you can add to Claude a
 | `search_recipes` | Free-text search, filter by tag/category slug, paginated summaries |
 | `get_recipe` | Full recipe: ingredients, steps, notes, nutrition |
 | `import_recipe_from_url` | Scrape a recipe web page into Mealie |
-| `create_recipe` / `update_recipe` / `delete_recipe` | Recipe CRUD (free-text ingredient lines and steps) |
+| `create_recipe` / `update_recipe` | Save or change a recipe, **fully structured**: the model splits each ingredient into amount, unit, food and note, and the server links it to your foods and units (name, plural, aliases; only truly missing ones are created and reported; brackets and commas never end up in a food name), grouped under headings, with steps linked to the ingredients they use, plus notes, tags and categories (matched to existing ones, created when missing) |
+| `parse_recipe_ingredients` | Replace an existing recipe's plain-text ingredient lines, by key, with split and linked ones, in place |
+| `delete_recipe` | Delete a recipe (only with `MCP_ENABLE_DELETE_TOOLS=true`) |
 | `set_recipe_image` | Set a recipe picture from an image URL or base64 data |
 | `list_tags_and_categories` | Slugs usable as search filters |
 | `list_shopping_lists` / `get_shopping_list` | Lists and their (unchecked) items |
-| `add_shopping_items` / `update_shopping_item` / `delete_shopping_items` | Add free-text items, tick/rename/re-quantity, remove |
+| `add_shopping_items` / `update_shopping_item` / `delete_shopping_items` | Add free-text items, tick/rename/re-quantity, remove (delete only with `MCP_ENABLE_DELETE_TOOLS=true`) |
 | `add_recipe_to_shopping_list` | Push a recipe's ingredients onto a list (scalable) |
-| `get_meal_plan` / `add_meal_plan_entry` / `delete_meal_plan_entry` | Meal planning by date |
+| `get_meal_plan` / `add_meal_plan_entry` / `delete_meal_plan_entry` | Meal planning by date (delete only with `MCP_ENABLE_DELETE_TOOLS=true`) |
 | `mealie_get` | Read-only escape hatch for any `/api/...` GET |
 
 Targets the Mealie **v2/v3 API** (`/api/households/...`); tested against Mealie **v3.22**. If you are still on Mealie 1.x the client transparently falls back to the old `/api/groups/...` paths on a 404.
@@ -138,6 +140,8 @@ Every failure toast in Claude includes an `ofid_…` reference; if you file an i
 | `MCP_ACCESS_TOKEN_TTL` | `3600` | Access token lifetime (s). Claude refreshes automatically. |
 | `MCP_REFRESH_TOKEN_TTL` | `2592000` | Refresh token lifetime (s) — how long before you must log in again |
 | `MCP_ALLOWED_REDIRECT_URIS` | claude.ai, Meta (Muse) callbacks + loopback | Comma-separated allowlist for OAuth clients |
+| `MCP_ENABLE_DELETE_TOOLS` | `false` | Offer the three delete tools to the model |
+| `MEALIE_PUBLIC_URL` | — | Public Mealie address; when set, recipe tools return a `url` to the recipe |
 
 ## Security notes
 

@@ -90,19 +90,26 @@ def recipe_summary(r: dict) -> dict:
 
 def recipe_full(r: dict) -> dict:
     out = recipe_summary(r)
-    ingredients = []
-    for ing in r.get("recipeIngredient") or []:
-        text = ing.get("display") or ing.get("note") or ing.get("originalText") or ""
-        if ing.get("title"):
-            ingredients.append(f"[{ing['title']}]")
-        ingredients.append(text.strip())
-    steps = []
-    for i, step in enumerate(r.get("recipeInstructions") or [], start=1):
-        title = f"{step['title']}: " if step.get("title") else ""
-        steps.append(f"{i}. {title}{(step.get('text') or '').strip()}")
+    ingredients = [
+        {
+            "key": ing.get("referenceId"),
+            "section": ing.get("title") or None,
+            "text": (ing.get("display") or ing.get("note") or ing.get("originalText") or "").strip(),
+        }
+        for ing in r.get("recipeIngredient") or []
+    ]
+    steps = [
+        {
+            "n": i,
+            "section": step.get("title") or None,
+            "text": (step.get("text") or "").strip(),
+            "uses": [ref.get("referenceId") for ref in step.get("ingredientReferences") or []],
+        }
+        for i, step in enumerate(r.get("recipeInstructions") or [], start=1)
+    ]
     out.update(
         {
-            "ingredients": [x for x in ingredients if x],
+            "ingredients": ingredients,
             "instructions": steps,
             "notes": [{"title": n.get("title"), "text": n.get("text")} for n in (r.get("notes") or [])],
             "nutrition": {k: v for k, v in (r.get("nutrition") or {}).items() if v},
